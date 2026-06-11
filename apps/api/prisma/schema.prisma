@@ -1,0 +1,519 @@
+// This is your Prisma schema file
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  username      String?   @unique
+  password      String?   // Null for OAuth users
+  emailVerified DateTime?
+  
+  // Profile Information
+  displayName   String?
+  bio           String?   @db.Text
+  avatar        String?
+  lastActive    DateTime  @default(now())
+  
+  // Gamification Stats
+  level         Int       @default(1)
+  xp            Int       @default(0)
+  totalXp       Int       @default(0)
+  coins         Int       @default(0)  // Virtual currency
+  
+  // RPG Attributes
+  strength      Int       @default(10)
+  intelligence  Int       @default(10)
+  dexterity     Int       @default(10)
+  vitality      Int       @default(10)
+  luck          Int       @default(10)
+  charisma      Int       @default(10)
+  wisdom        Int       @default(10)
+  
+  // Activity Stats
+  totalTasksCompleted Int @default(0)
+  currentStreak       Int @default(0)
+  longestStreak       Int @default(0)
+  lastTaskCompletedAt DateTime?
+  
+  // Avatar Customization
+  avatarStyle   Json?     // Store avatar customization data
+  
+  // Privacy Settings
+  profileVisibility String @default("PUBLIC") // PUBLIC, FRIENDS, PRIVATE
+  showStats         Boolean @default(true)
+  showAchievements  Boolean @default(true)
+  showActivity      Boolean @default(true)
+  
+  // Theme & Preferences
+  theme         String?   @default("default")
+  
+  // Legacy fields
+  name          String?
+  image         String?
+  role          Role      @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  accounts       Account[]
+  sessions       Session[]
+  refreshTokens  RefreshToken[]
+  tasks          Task[]
+  categories     Category[]
+  goals          Goal[]
+  pointsHistory  PointsHistory[]
+  achievements   UserAchievement[]
+  items          UserItem[]
+  powerUps       PowerUp[]
+  friendsInitiated Friendship[] @relation("InitiatedFriendships")
+  friendsReceived  Friendship[] @relation("ReceivedFriendships")
+  
+  @@index([email])
+  @@index([username])
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@map("sessions")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+enum Role {
+  USER
+  PREMIUM
+  ELITE
+  ADMIN
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  ARCHIVED
+}
+
+enum TaskDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  icon        String?  // Emoji or icon identifier
+  color       String?  // Hex color code
+  userId      String?  // Null for system categories
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  user  User?  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks Task[]
+  
+  @@index([userId])
+  @@index([isSystem])
+  @@map("categories")
+}
+
+model Task {
+  id          String         @id @default(cuid())
+  title       String
+  description String?        @db.Text
+  status      TaskStatus     @default(PENDING)
+  difficulty  TaskDifficulty @default(MEDIUM)
+  
+  // Points and rewards
+  basePoints     Int      @default(50)
+  bonusPoints    Int      @default(0)
+  earnedPoints   Int      @default(0)
+  
+  // Attribute bonuses
+  strengthBonus      Int @default(0)
+  intelligenceBonus  Int @default(0)
+  dexterityBonus     Int @default(0)
+  vitalityBonus      Int @default(0)
+  luckBonus          Int @default(0)
+  charismaBonus      Int @default(0)
+  wisdomBonus        Int @default(0)
+  
+  // Categorization
+  categoryId String?
+  tags       String[] // Array of tag strings
+  
+  // Scheduling
+  dueDate       DateTime?
+  completedAt   DateTime?
+  timeSpentMin  Int?      // Time spent in minutes
+  
+  // Subtasks (stored as JSON)
+  subtasks Json? // Array of {id, title, completed}
+  
+  // Relations
+  userId String
+  goalId String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  goal     Goal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  
+  @@index([userId])
+  @@index([status])
+  @@index([categoryId])
+  @@index([goalId])
+  @@index([dueDate])
+  @@map("tasks")
+}
+
+model Goal {
+  id          String   @id @default(cuid())
+  title       String
+  description String?  @db.Text
+  targetDate  DateTime?
+  
+  // Progress tracking
+  targetTaskCount Int      @default(0) // 0 means no specific count
+  isCompleted     Boolean  @default(false)
+  completedAt     DateTime?
+  
+  // Rewards
+  rewardPoints Int @default(0)
+  rewardBadge  String? // Badge identifier
+  
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks Task[]
+  
+  @@index([userId])
+  @@index([isCompleted])
+  @@map("goals")
+}
+
+model PointsHistory {
+  id          String   @id @default(cuid())
+  userId      String
+  
+  // Points gained
+  xpGained    Int      @default(0)
+  coinsGained Int      @default(0)
+  
+  // Source of points
+  source      String   // "TASK_COMPLETION", "GOAL_COMPLETION", "ACHIEVEMENT", "BONUS", "PURCHASE"
+  sourceId    String?  // ID of task, goal, achievement, etc.
+  
+  // Multipliers applied
+  streakMultiplier Float @default(1.0)
+  speedBonus       Int   @default(0)
+  categoryBonus    Int   @default(0)
+  
+  // Attribute gains
+  strengthGained     Int @default(0)
+  intelligenceGained Int @default(0)
+  dexterityGained    Int @default(0)
+  vitalityGained     Int @default(0)
+  luckGained         Int @default(0)
+  charismaGained     Int @default(0)
+  wisdomGained       Int @default(0)
+  
+  // Level up info
+  levelBefore Int
+  levelAfter  Int
+  
+  description String?
+  createdAt   DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([source])
+  @@index([createdAt])
+  @@map("points_history")
+}
+
+model Achievement {
+  id          String @id @default(cuid())
+  key         String @unique // "FIRST_TASK", "LEVEL_5", "STREAK_7", etc.
+  
+  // Display
+  title       String
+  description String
+  icon        String @default("🏆")
+  
+  // Classification
+  category    AchievementCategory
+  rarity      AchievementRarity @default(COMMON)
+  isSecret    Boolean @default(false)
+  
+  // Tier levels (bronze/silver/gold/platinum)
+  tier        Int @default(1) // 1=bronze, 2=silver, 3=gold, 4=platinum
+  parentKey   String? // Key of the base achievement (for tiered achievements)
+  
+  // Requirements
+  conditionType  String  // "TASKS_COMPLETED", "LEVEL_REACHED", "STREAK_DAYS", "CATEGORY_TASKS", etc.
+  conditionValue Int     // Target value to unlock
+  
+  // Rewards
+  rewardXp     Int @default(0)
+  rewardCoins  Int @default(0)
+  rewardTitle  String? // Title or badge the user can display
+  
+  // Ordering
+  sortOrder    Int @default(0)
+  
+  createdAt DateTime @default(now())
+  
+  userAchievements UserAchievement[]
+  
+  @@index([category])
+  @@index([key])
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id          String @id @default(cuid())
+  userId      String
+  achievementId String
+  
+  // Progress tracking
+  progress    Int     @default(0) // Current progress toward conditionValue
+  isCompleted Boolean @default(false)
+  completedAt DateTime?
+  
+  // Display preference
+  isFavorite  Boolean @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, achievementId])
+  @@index([userId])
+  @@index([achievementId])
+  @@index([isCompleted])
+  @@map("user_achievements")
+}
+
+enum AchievementCategory {
+  PROGRESS    // Level milestones
+  TASKS       // Task completion
+  STREAKS     // Streak-based
+  SPECIAL     // Time-based, rare conditions
+  SOCIAL      // Collaborative
+  SECRET      // Hidden achievements
+}
+
+enum AchievementRarity {
+  COMMON
+  RARE
+  EPIC
+  LEGENDARY
+}
+
+// ============================================================================
+// SHOP & REWARDS SYSTEM
+// ============================================================================
+
+model ShopItem {
+  id          String @id @default(cuid())
+  key         String @unique // "XP_BOOST_1H", "COIN_MULTIPLIER", etc.
+  
+  // Display
+  name        String
+  description String
+  icon        String @default("🎁")
+  
+  // Classification
+  category    ShopItemCategory
+  rarity      AchievementRarity @default(COMMON)
+  
+  // Pricing
+  coinCost    Int @default(0)
+  levelRequired Int @default(1)
+  
+  // Effects (for power-ups)
+  effectType     String? // "XP_MULTIPLIER", "COIN_MULTIPLIER", "ATTRIBUTE_BOOST", etc.
+  effectValue    Float?  // Multiplier value or boost amount
+  effectDuration Int?    // Duration in minutes (null = permanent)
+  
+  // Cosmetics (for avatar items, themes, etc.)
+  cosmetic    Json? // Store cosmetic data
+  
+  // Availability
+  isAvailable Boolean @default(true)
+  stock       Int?    // Null = unlimited
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  userItems UserItem[]
+  
+  @@index([category])
+  @@index([isAvailable])
+  @@map("shop_items")
+}
+
+model UserItem {
+  id        String @id @default(cuid())
+  userId    String
+  itemId    String
+  
+  // Purchase info
+  quantity     Int      @default(1) // For stackable items
+  purchasedAt  DateTime @default(now())
+  
+  // Usage tracking
+  isEquipped   Boolean  @default(false) // For cosmetics
+  isConsumed   Boolean  @default(false) // For consumables
+  
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shopItem  ShopItem  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([itemId])
+  @@map("user_items")
+}
+
+model PowerUp {
+  id        String @id @default(cuid())
+  userId    String
+  
+  // Power-up details
+  type      PowerUpType
+  name      String
+  icon      String @default("⚡")
+  
+  // Effect
+  multiplier Float @default(1.0) // 1.5 = 50% boost, 2.0 = 100% boost
+  
+  // Duration
+  activatedAt  DateTime @default(now())
+  expiresAt    DateTime
+  
+  // Status
+  isActive     Boolean @default(true)
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([isActive])
+  @@index([expiresAt])
+  @@map("power_ups")
+}
+
+enum ShopItemCategory {
+  POWER_UP     // Temporary boosts
+  COSMETIC     // Avatars, themes, badges
+  PERMANENT    // Permanent upgrades
+  CONSUMABLE   // One-time use items
+}
+
+enum PowerUpType {
+  XP_BOOST
+  COIN_BOOST
+  STRENGTH_BOOST
+  INTELLIGENCE_BOOST
+  DEXTERITY_BOOST
+  VITALITY_BOOST
+  LUCK_BOOST
+  CHARISMA_BOOST
+  WISDOM_BOOST
+}
+
+// ============================================================================
+// SOCIAL & COMPETITIVE SYSTEM
+// ============================================================================
+
+model Friendship {
+  id        String @id @default(cuid())
+  
+  // Users involved
+  userId    String // User who initiated
+  friendId  String // User who received
+  
+  // Status
+  status    FriendshipStatus @default(PENDING)
+  
+  // Timestamps
+  createdAt   DateTime @default(now())
+  acceptedAt  DateTime?
+  
+  user   User @relation("InitiatedFriendships", fields: [userId], references: [id], onDelete: Cascade)
+  friend User @relation("ReceivedFriendships", fields: [friendId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, friendId])
+  @@index([userId])
+  @@index([friendId])
+  @@index([status])
+  @@map("friendships")
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+}
